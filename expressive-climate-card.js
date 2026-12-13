@@ -75,7 +75,7 @@
  * While a boost runs, the slider sets the boost temperature.
  */
 
-const VERSION = "0.2.0";
+const VERSION = "0.2.1";
 const HOLD_MS = 500;
 const DOUBLE_TAP_MS = 250;
 const KEY_MS = 600;
@@ -187,7 +187,7 @@ const CSS_TEXT = `
   .sub { flex: 1; min-width: 0; font-size: 12px; font-weight: 500; color: ${SECONDARY};
          white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
   .val { display: inline-flex; align-items: center; margin-left: auto; white-space: nowrap; cursor: pointer;
-         font-size: 12px; font-weight: 600; color: var(--primary-text-color); font-variant-numeric: tabular-nums; outline: none; }
+         font-size: 14px; font-weight: 400; color: var(--primary-text-color); font-variant-numeric: tabular-nums; outline: none; }
   .val:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; border-radius: 4px; }
   .val .t.off { color: ${SECONDARY}; }
   .val .sep { color: ${SECONDARY}; font-weight: 500; font-size: 12px; margin: 0 4px; }
@@ -249,7 +249,7 @@ const CSS_TEXT = `
   .bubble.show { transform: translateX(-50%) scale(1); }
   /* A fixed row height, so the boost time or an off reason appearing never moves anything. */
   .foot { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: 16px; line-height: 16px; margin-top: 4px;
-          font-size: 11px; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+          font-size: 12px; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
   .foot .mx { text-align: right; }
   .foot .bt { font-size: 12px; font-weight: 500; }
   .foot .bt b { color: ${HEAT}; font-weight: 600; }
