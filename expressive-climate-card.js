@@ -75,7 +75,7 @@
  * While a boost runs, the slider sets the boost temperature.
  */
 
-const VERSION = "0.1.5";
+const VERSION = "0.2.0";
 const HOLD_MS = 500;
 const DOUBLE_TAP_MS = 250;
 const KEY_MS = 600;
@@ -174,6 +174,8 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 const CHEVRON = `<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none"
   stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
+// Secondary text (subtitle, off value, mode, menu values): 70% of the text colour; the theme grey stays on the min/max foot.
+const SECONDARY = "color-mix(in srgb, var(--primary-text-color) 70%, transparent)";
 const CSS_TEXT = `
   :host { display: block; }
   /* block: the menu is placed from the card's box */
@@ -181,16 +183,16 @@ const CSS_TEXT = `
   ha-card.transparent { background: none; border: none; box-shadow: none; padding: 4px 0 8px; }
   [hidden] { display: none !important; }
   .head { display: flex; align-items: center; gap: 8px; min-height: 24px; margin-bottom: 8px; min-width: 0; }
-  .name { font-weight: 600; font-size: 15px; color: var(--primary-text-color); cursor: pointer; white-space: nowrap; }
-  .sub { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 500; color: var(--secondary-text-color);
+  .name { font-weight: 600; font-size: 16px; color: var(--primary-text-color); cursor: pointer; white-space: nowrap; }
+  .sub { flex: 1; min-width: 0; font-size: 12px; font-weight: 500; color: ${SECONDARY};
          white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
   .val { display: inline-flex; align-items: center; margin-left: auto; white-space: nowrap; cursor: pointer;
-         font-size: 14px; font-weight: 600; color: var(--primary-text-color); font-variant-numeric: tabular-nums; outline: none; }
+         font-size: 12px; font-weight: 600; color: var(--primary-text-color); font-variant-numeric: tabular-nums; outline: none; }
   .val:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; border-radius: 4px; }
-  .val .t.off { color: var(--secondary-text-color); }
-  .val .sep { color: var(--secondary-text-color); font-weight: 500; font-size: 12.5px; margin: 0 4px; }
-  .val .md { color: var(--secondary-text-color); font-weight: 500; }
-  .val .arr { display: inline-grid; place-items: center; margin-left: 2px; color: var(--secondary-text-color); transition: transform 150ms; }
+  .val .t.off { color: ${SECONDARY}; }
+  .val .sep { color: ${SECONDARY}; font-weight: 500; font-size: 12px; margin: 0 4px; }
+  .val .md { color: ${SECONDARY}; font-weight: 500; }
+  .val .arr { display: inline-grid; place-items: center; margin-left: 2px; color: ${SECONDARY}; transition: transform 150ms; }
   .val[aria-expanded="true"] .arr { transform: rotate(180deg); }
   .pend { opacity: .55; }
   .track { --hw: var(--es-handle-width, 4px); --gap: var(--es-gap, 6px); --r: var(--es-radius, 16px); --ir: var(--es-inner-radius, 6px);
@@ -255,10 +257,10 @@ const CSS_TEXT = `
           background: ${TILE}; box-shadow: 0 8px 24px rgba(0, 0, 0, .5); }
   ha-card.transparent .menu { right: 0; top: 28px; }
   .menu button { border: 0; background: none; color: var(--primary-text-color); text-align: left; padding: 8px 10px; border-radius: 10px; cursor: pointer;
-                 display: flex; justify-content: space-between; gap: 12px; font: 500 13px var(--ha-font-family-body, inherit); }
+                 display: flex; justify-content: space-between; gap: 12px; font: 500 14px var(--ha-font-family-body, inherit); }
   .menu button:hover, .menu button.cur { background: var(--card-background-color, #3a3b3d); }
   .menu button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
-  .menu button span { color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+  .menu button span { color: ${SECONDARY}; font-variant-numeric: tabular-nums; }
   /* the All-lights separator: extra rows aren't thermostat controls */
   .menu .sep { height: 2px; margin: 4px 10px; background: color-mix(in srgb, var(--primary-text-color) 10%, transparent); }
   @media (prefers-reduced-motion: reduce) { .track, .ghost, .bubble, .val .arr { transition: none; } }
