@@ -98,6 +98,7 @@ Cards, automations and voice assistants use it like any other thermostat, as use
 ```yaml
 type: custom:expressive-climate-card
 entity: climate.heating_receiver
+temperature_entity: sensor.heating_receiver_temperature
 boost:
   minutes: 60
   temperature: 21
@@ -105,6 +106,7 @@ boost:
   sensor: sensor.heating_receiver
 ```
 
+- `sensor.heating_receiver_temperature` and `sensor.heating_receiver_target` hold the room temperature and the target, for graphs and automations. While the heating is off the target is 1°.
 - Every change is read back from the receiver and sent again if it didn't take. If it still hasn't after a few tries, a notification says so.
 - On `auto`, a new target lasts until the schedule's next change. A scheduled off shows as a snowflake.
 - `heat` starts at the last target the receiver had.
@@ -147,9 +149,23 @@ mqtt:
       current_temperature_topic: zigbee2mqtt/Hive receiver
       current_temperature_template: "{{ value_json.local_temperature | default(none) }}"
       action_topic: zigbee2mqtt/Hive receiver
-      action_template: >-
-        {% if value_json.system_mode | default('') == 'off' %}off
-        {%- else %}{{ 'heating' if value_json.running_state | default('') == 'heat' else 'idle' }}{% endif %}
+      action_template: "{{ 'heating' if value_json.running_state | default('') == 'heat' else 'idle' }}"
+  - sensor:
+      name: Heating receiver temperature
+      unique_id: heating_receiver_temperature
+      device_class: temperature
+      state_class: measurement
+      unit_of_measurement: "°C"
+      state_topic: zigbee2mqtt/Hive receiver
+      value_template: "{{ value_json.local_temperature | default(none) }}"
+  - sensor:
+      name: Heating receiver target
+      unique_id: heating_receiver_target_temperature
+      device_class: temperature
+      state_class: measurement
+      unit_of_measurement: "°C"
+      state_topic: zigbee2mqtt/Hive receiver
+      value_template: "{{ value_json.occupied_heating_setpoint | default(none) }}"
 
 template:
   - triggers:
