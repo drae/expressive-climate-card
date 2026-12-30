@@ -78,7 +78,7 @@
  * While a boost runs, the slider sets the boost temperature.
  */
 
-const VERSION = "0.3.0";
+const VERSION = "0.4.0";
 const HOLD_MS = 500;
 const DOUBLE_TAP_MS = 250;
 const KEY_MS = 600;
@@ -91,6 +91,7 @@ const PIP_TINT = 80; // as expressive-slider-card
 const ICONS = { heating: "mdi:fire", idle: "mdi:thermometer", boost: "mdi:fire-alert", off: "mdi:power" };
 const MODE_NAMES = { auto: "Auto", heat: "Heat", cool: "Cool", heat_cool: "Heat/cool", dry: "Dry", fan_only: "Fan", off: "Off" };
 const RECEIVER_MODES = { schedule: "auto", manual: "heat", off: "off", boost: "auto" }; // a boost ends in the schedule
+const RECEIVER_OFF = 1;
 const MODE_HINTS = { auto: "schedule", heat: "hold target" };
 
 try {
@@ -498,6 +499,7 @@ class ExpressiveClimateCard extends HTMLElement {
   _reportedTarget() {
     const t = num(this._stateObj?.attributes.temperature);
     const { min, max } = this._r;
+    if (t === RECEIVER_OFF && this._receiver() && this._mode() !== "off") return t; // a scheduled off
     if (Number.isFinite(t) && t >= min && t <= max) {
       if (this._stateObj.state !== "off") this._lastGood = t;
       return t;
@@ -587,6 +589,7 @@ class ExpressiveClimateCard extends HTMLElement {
   }
 
   _deg(v) {
+    if (v === RECEIVER_OFF && this._receiver()) return "❄︎";
     return `${(Math.round(v * 10) / 10).toFixed(1)}°`;
   }
 
@@ -612,11 +615,7 @@ class ExpressiveClimateCard extends HTMLElement {
     if (!r || !s) return;
     const done = (key) => { clearTimeout(r[key].timer); delete r[key]; };
     if (r.target && Math.abs(num(s.attributes.temperature) - r.target.value) < 0.05) done("target");
-    if (r.boost && this._reportedBoost() === r.boost.value) {
-      done("boost");
-      if (r.mode && this._modeNext) this._sendMode(this._modeNext);
-      this._modeNext = null;
-    }
+    if (r.boost && this._reportedBoost() === r.boost.value) done("boost");
     if (r.mode && !r.boost && this._reportedMode() === r.mode.value) done("mode");
   }
 
@@ -850,15 +849,11 @@ class ExpressiveClimateCard extends HTMLElement {
   _setMode(m) {
     const boosting = this._boosting();
     if (boosting && m === this._mode()) return this._setBoost(false);
-    if (boosting) this._setBoost(false, false);
+    // On a receiver the new mode replaces the boost.
+    if (boosting && this._via() === "receiver") this._request("boost", false);
+    else if (boosting) this._setBoost(false, false);
     this._request("mode", m);
-    // A receiver takes a few seconds to stop a boost, and a mode sent meanwhile would be undone.
-    if (boosting && this._via() === "receiver") this._modeNext = m;
-    else this._sendMode(m);
     this._render();
-  }
-
-  _sendMode(m) {
     this._hass.callService("climate", "set_hvac_mode", { entity_id: this._config.entity, hvac_mode: m });
   }
 
@@ -866,7 +861,6 @@ class ExpressiveClimateCard extends HTMLElement {
     const id = this._config.entity;
     const via = this._via();
     const b = this._boostCfg;
-    this._modeNext = null;
     this._request("boost", on);
     if (via === "receiver") {
       this._hass.callService("script", b.script.split(".")[1], on ? { minutes: Number(b.minutes), temperature: Number(b.temperature) } : { minutes: 0 });
