@@ -359,6 +359,13 @@ const pick = (el, label) => menuItems(el).find((b) => b.firstChild.textContent =
   calls = [];
   menuItems(mx).at(-1).dispatchEvent(new w.Event("click", { bubbles: true }));
   ok($(mx, ".menu").hidden && nav.at(-1) === "#heating-schedule" && !calls.length, "an extra row runs its tap_action and closes the menu");
+  states["input_boolean.ready_by"] = { state: "on", attributes: {} };
+  const rb = mk({ ...cfg, menu_items: [{ name: "Ready by", entity: "input_boolean.ready_by" }, { name: "Gone", entity: "input_boolean.gone" }] });
+  openMenu(rb);
+  ok(menuItems(rb).slice(-2).map((b) => b.querySelector("span").textContent).join() === "on,Unavailable", "a row with an entity shows its state");
+  calls = [];
+  menuItems(rb).at(-2).dispatchEvent(new w.Event("click", { bubbles: true }));
+  ok(calls.length === 1 && JSON.stringify(calls).includes("toggle") && JSON.stringify(calls).includes("input_boolean.ready_by") && !JSON.stringify(calls).includes("climate."), "and a tap toggles that entity, not the thermostat");
   const plain = mk();
   openMenu(plain);
   ok(!plain.shadowRoot.querySelector(".menu .sep"), "no separator without menu_items");

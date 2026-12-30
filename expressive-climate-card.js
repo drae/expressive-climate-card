@@ -44,6 +44,7 @@
  *   menu_items:                # extra rows under a line at the foot of the mode menu
  *     - name: Edit schedule
  *       info: ""               # optional grey text on the right
+ *       entity: ""             # optional: shows its state there instead, and a tap toggles it
  *       tap_action:
  *         action: navigate
  *         navigation_path: "#heating-schedule"
@@ -78,7 +79,7 @@
  * While a boost runs, the slider sets the boost temperature.
  */
 
-const VERSION = "0.4.0";
+const VERSION = "0.5.0";
 const HOLD_MS = 500;
 const DOUBLE_TAP_MS = 250;
 const KEY_MS = 600;
@@ -304,7 +305,7 @@ class ExpressiveClimateCard extends HTMLElement {
       hold: action(config.hold_action, "more-info"),
       double_tap: action(config.double_tap_action, "none"),
     };
-    this._extras = (config.menu_items ?? []).filter((i) => i?.name).map((i) => ({ ...i, action: action(i.tap_action, "none") }));
+    this._extras = (config.menu_items ?? []).filter((i) => i?.name).map((i) => ({ ...i, action: { entity: i.entity, ...action(i.tap_action, i.entity ? "toggle" : "none") } }));
     this._boostCfg = { minutes: 60, temperature: 21, ...flat(config.boost) };
     this._icons = { ...ICONS, ...flat(config.icons) };
     this._reasons = (config.off_reasons ?? []).filter((r) => r?.entity);
@@ -841,7 +842,12 @@ class ExpressiveClimateCard extends HTMLElement {
       return `<button type="button" role="menuitem" data-mode="${m}" class="${!boosting && mode === m ? "cur" : ""}">` +
         `${MODE_NAMES[m] ?? m}<span>${MODE_HINTS[m] ?? ""}</span></button>`;
     }).join("") + (this._extras.length ? '<div class="sep" role="separator"></div>' : "") +
-      this._extras.map((x, i) => `<button type="button" role="menuitem" data-extra="${i}">${esc(x.name)}<span>${esc(x.info ?? "")}</span></button>`).join("");
+      this._extras.map((x, i) => `<button type="button" role="menuitem" data-extra="${i}">${esc(x.name)}<span>${esc(this._extraInfo(x))}</span></button>`).join("");
+  }
+
+  _extraInfo({ entity, info }) {
+    const s = entity && this._hass.states[entity];
+    return s ? this._hass.formatEntityState?.(s) ?? s.state : entity ? "Unavailable" : info ?? "";
   }
 
   // ---- Commands ----
@@ -982,6 +988,8 @@ class ExpressiveClimateCard extends HTMLElement {
     switch (a.action) {
       case "more-info":
         return this._fire("hass-more-info", { entityId: entity });
+      case "toggle":
+        return this._hass.callService("homeassistant", "toggle", { entity_id: entity });
       case "navigate":
         if (!a.navigation_path) return;
         history.pushState(null, "", a.navigation_path);
