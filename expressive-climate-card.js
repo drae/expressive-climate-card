@@ -27,6 +27,8 @@
  *     entity: binary_sensor.thermostat_boost   # optional; its last change is when the boost started
  *     minutes: 60
  *     temperature: 21
+ *     script: script.heating_receiver_boost    # optional; for a Hive receiver on Zigbee2MQTT (see the README)
+ *     sensor: sensor.heating_receiver
  *   off_reasons:               # optional; the first match says why the climate is off
  *     - entity: input_boolean.heating_away_suspended
  *       state: "on"            # or not_state: ""
@@ -71,11 +73,12 @@
  * mark (the room temperature), labels, boost (the time left under the track), menu, glow.
  *
  * Changes are held, faded, until the climate reports them (cloud thermostats can take minutes).
- * Boost uses hive.boost_heating_on / boost_heating_off when they exist, else the climate's boost preset.
+ * Boost follows the integration the climate belongs to: hive.boost_heating_on / boost_heating_off for Hive,
+ * boost.script and boost.sensor for a receiver on Zigbee2MQTT, else the climate's boost preset.
  * While a boost runs, the slider sets the boost temperature.
  */
 
-const VERSION = "0.2.1";
+const VERSION = "0.3.0";
 const HOLD_MS = 500;
 const DOUBLE_TAP_MS = 250;
 const KEY_MS = 600;
@@ -87,6 +90,7 @@ const GLOW_DEFAULTS = { gap: 0, softness: 32, strength: 75, drag: 10, edge: 55, 
 const PIP_TINT = 80; // as expressive-slider-card
 const ICONS = { heating: "mdi:fire", idle: "mdi:thermometer", boost: "mdi:fire-alert", off: "mdi:power" };
 const MODE_NAMES = { auto: "Auto", heat: "Heat", cool: "Cool", heat_cool: "Heat/cool", dry: "Dry", fan_only: "Fan", off: "Off" };
+const RECEIVER_MODES = { schedule: "auto", manual: "heat", off: "off", boost: "auto" }; // a boost ends in the schedule
 const MODE_HINTS = { auto: "schedule", heat: "hold target" };
 
 try {
@@ -317,8 +321,9 @@ class ExpressiveClimateCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
-    const watched = [this._config.entity, this._config.temperature_entity, this._boostCfg.entity, ...this._reasons.map((r) => r.entity)]
-      .map((id) => id && hass.states[id]);
+    const watched = [this._config.entity, this._config.temperature_entity, this._boostCfg.entity, this._boostCfg.sensor,
+      ...this._reasons.map((r) => r.entity)].map((id) => id && hass.states[id]);
+    watched.push(this._via());
     if (this._watched && watched.every((s, i) => s === this._watched[i])) return;
     this._watched = watched;
     this._stateObj = hass.states[this._config.entity];
@@ -449,17 +454,43 @@ class ExpressiveClimateCard extends HTMLElement {
     return clamp(Math.round(v / step) * step, min, max);
   }
 
+  // How to boost: hive | receiver | preset, from the integration the climate belongs to. Another thermostat's
+  // Hive integration doesn't count; without registry data, Hive's services do.
+  _via() {
+    const { services, entities, states } = this._hass ?? {};
+    const platform = entities?.[this._config.entity]?.platform;
+    if (services?.hive?.boost_heating_on && (!platform || platform === "hive")) return "hive";
+    const { script, sensor } = this._boostCfg;
+    if (platform && platform !== "hive" && states?.[sensor] && services?.script?.[script?.split(".")[1]]) return "receiver";
+    return "preset";
+  }
+
+  _receiver() {
+    return this._via() === "receiver" ? this._hass.states[this._boostCfg.sensor] : null;
+  }
+
+  _reportedMode() {
+    return RECEIVER_MODES[this._receiver()?.state] ?? this._stateObj?.state;
+  }
+
+  _reportedBoost() {
+    const r = this._receiver();
+    return r ? r.state === "boost" : this._stateObj?.attributes.preset_mode === "boost";
+  }
+
   _mode() {
-    return this._req?.mode?.value ?? this._stateObj?.state;
+    return this._req?.mode?.value ?? this._reportedMode();
   }
 
   _boosting() {
-    if (this._req?.boost) return this._req.boost.value;
-    return this._stateObj?.attributes.preset_mode === "boost";
+    return this._req?.boost ? this._req.boost.value : this._reportedBoost();
   }
 
   _boostAvailable() {
-    return !!this._hass?.services?.hive?.boost_heating_on || (this._stateObj?.attributes.preset_modes ?? []).includes("boost");
+    const via = this._via();
+    // A receiver goes from a boost to its schedule, so a boost from off would leave the heating on.
+    if (via === "receiver") return this._mode() !== "off";
+    return via === "hive" || (this._stateObj?.attributes.preset_modes ?? []).includes("boost");
   }
 
   // The reported target, or the last one inside the range while it reads something odd (a thermostat
@@ -532,6 +563,11 @@ class ExpressiveClimateCard extends HTMLElement {
 
   // Minutes left on a boost: from the boost entity's last change, else from when this card started it.
   _boostLeft() {
+    const r = this._receiver();
+    if (r) {
+      const ends = Date.parse(r.attributes.ends);
+      return Number.isFinite(ends) ? Math.max(0, Math.ceil((ends - Date.now()) / 60000)) : null;
+    }
     const be = this._boostCfg.entity && this._hass?.states[this._boostCfg.entity];
     const start = be?.state === "on" ? Date.parse(be.last_changed) : this._boostStartedAt;
     if (!start) return null;
@@ -576,8 +612,12 @@ class ExpressiveClimateCard extends HTMLElement {
     if (!r || !s) return;
     const done = (key) => { clearTimeout(r[key].timer); delete r[key]; };
     if (r.target && Math.abs(num(s.attributes.temperature) - r.target.value) < 0.05) done("target");
-    if (r.mode && s.state === r.mode.value) done("mode");
-    if (r.boost && (s.attributes.preset_mode === "boost") === r.boost.value) done("boost");
+    if (r.boost && this._reportedBoost() === r.boost.value) {
+      done("boost");
+      if (r.mode && this._modeNext) this._sendMode(this._modeNext);
+      this._modeNext = null;
+    }
+    if (r.mode && !r.boost && this._reportedMode() === r.mode.value) done("mode");
   }
 
   _clearRequests() {
@@ -808,29 +848,38 @@ class ExpressiveClimateCard extends HTMLElement {
   // ---- Commands ----
 
   _setMode(m) {
-    const id = this._config.entity;
-    if (this._boosting() && m !== this._mode()) this._setBoost(false, false);
-    else if (this._boosting() && m === this._mode()) return this._setBoost(false);
+    const boosting = this._boosting();
+    if (boosting && m === this._mode()) return this._setBoost(false);
+    if (boosting) this._setBoost(false, false);
     this._request("mode", m);
-    this._hass.callService("climate", "set_hvac_mode", { entity_id: id, hvac_mode: m });
+    // A receiver takes a few seconds to stop a boost, and a mode sent meanwhile would be undone.
+    if (boosting && this._via() === "receiver") this._modeNext = m;
+    else this._sendMode(m);
     this._render();
+  }
+
+  _sendMode(m) {
+    this._hass.callService("climate", "set_hvac_mode", { entity_id: this._config.entity, hvac_mode: m });
   }
 
   _setBoost(on, render = true) {
     const id = this._config.entity;
-    const hive = this._hass.services?.hive;
+    const via = this._via();
     const b = this._boostCfg;
+    this._modeNext = null;
     this._request("boost", on);
-    if (on) {
+    if (via === "receiver") {
+      this._hass.callService("script", b.script.split(".")[1], on ? { minutes: Number(b.minutes), temperature: Number(b.temperature) } : { minutes: 0 });
+    } else if (on) {
       this._boostStartedAt = Date.now();
-      if (hive?.boost_heating_on) {
+      if (via === "hive") {
         this._hass.callService("hive", "boost_heating_on", { entity_id: id, time_period: hhmmss(Number(b.minutes)), temperature: Number(b.temperature) });
       } else {
         this._hass.callService("climate", "set_preset_mode", { entity_id: id, preset_mode: "boost" });
       }
     } else {
       this._boostStartedAt = null;
-      if (hive?.boost_heating_off) this._hass.callService("hive", "boost_heating_off", { entity_id: id });
+      if (via === "hive") this._hass.callService("hive", "boost_heating_off", { entity_id: id });
       else this._hass.callService("climate", "set_preset_mode", { entity_id: id, preset_mode: "none" });
     }
     if (render) this._render();

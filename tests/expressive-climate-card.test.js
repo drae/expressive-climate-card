@@ -242,6 +242,77 @@ const pick = (el, label) => menuItems(el).find((b) => b.firstChild.textContent =
   ok(!menuItems(c).some((b) => b.dataset.boost), "no boost row when there's no way to boost");
   hive = true;
 
+  // ---- a Hive receiver on Zigbee2MQTT: one config before, during and after the move ----
+  const RX = "sensor.receiver";
+  const both = { ...cfg, boost: { ...cfg.boost, script: "script.rx_boost", sensor: RX } };
+  let platform = "hive";
+  const withPlatform = (el) => {
+    const h = hass();
+    h.entities = { [CL]: { entity_id: CL, platform } };
+    h.services = { ...h.services, script: { rx_boost: {} } };
+    el.hass = h;
+  };
+  const start = () => { const el = mk(both); withPlatform(el); calls = []; return el; };
+  const rx = (state, attributes = {}) => { states[RX] = { state, attributes }; };
+  states = base();
+  c.remove(); c = start();
+  openMenu(c); pick(c, "Boost");
+  ok(last() === JSON.stringify(["hive", "boost_heating_on", { entity_id: CL, time_period: "01:00:00", temperature: 21 }]), "still on Hive, no receiver sensor yet: Hive's boost");
+  rx("off");
+  c.remove(); c = start();
+  openMenu(c); pick(c, "Boost");
+  ok(calls.length === 1 && calls[0][0] === "hive", "still on Hive with the receiver parts already installed: Hive's boost");
+  states[CL] = climate("heat", { preset_mode: "boost", temperature: 21, hvac_action: "heating" });
+  states[BOOST] = { state: "on", last_changed: new Date(Date.now() - 18 * 60000 - 5000).toISOString(), attributes: {} };
+  c.remove(); c = start();
+  ok(text(c, ".foot .bt") === "Boost · 42 min left" && text(c, ".val") === "21.0°·Boost", "and Hive's boost state and countdown");
+  openMenu(c); pick(c, "Stop boost");
+  ok(last() === JSON.stringify(["hive", "boost_heating_off", { entity_id: CL }]), "and Hive's stop");
+
+  // The entity moves to Zigbee2MQTT while the card is up and the Hive integration is still loaded.
+  states = base();
+  states[CL] = climate("heat", { preset_modes: undefined, preset_mode: undefined });
+  states[BOOST] = { state: "on", last_changed: new Date().toISOString(), attributes: {} };
+  c.remove(); c = start();
+  rx("schedule", { hold: false, duration: 0, ends: null });
+  platform = "mqtt";
+  withPlatform(c);
+  ok(text(c, ".val") === "18.5°·Auto" && text(c, ".foot .bt") === "", "moved: the schedule reads as Auto and Hive's leftover boost sensor is ignored");
+  openMenu(c); pick(c, "Boost");
+  ok(calls.length === 1 && last() === JSON.stringify(["script", "rx_boost", { minutes: 60, temperature: 21 }]), "moved: the script boosts, not Hive");
+  ok(text(c, ".sub") === "Updating…", "waits for the receiver");
+  rx("boost", { hold: true, duration: 59, target: 21, ends: new Date(Date.now() + 42 * 60000 - 5000).toISOString() });
+  states[CL] = climate("heat", { temperature: 21, hvac_action: "heating" });
+  withPlatform(c);
+  ok(text(c, ".val") === "21.0°·Boost" && text(c, ".foot .bt") === "Boost · 42 min left", "the countdown comes from the receiver");
+  calls = [];
+  ptr(c, "pointerdown", 30); ptr(c, "pointermove", 40); ptr(c, "pointermove", 100); ptr(c, "pointerup", 100);
+  ok(last() === JSON.stringify(["climate", "set_temperature", { entity_id: CL, temperature: 22 }]), "the slider still sets the boost temperature");
+  calls = [];
+  openMenu(c); pick(c, "Stop boost");
+  ok(calls.length === 1 && last() === JSON.stringify(["script", "rx_boost", { minutes: 0 }]), "Stop boost → 0 minutes");
+  c.remove(); c = start();
+  openMenu(c); pick(c, "Auto");
+  ok(calls.length === 1 && last() === JSON.stringify(["script", "rx_boost", { minutes: 0 }]), "Auto during a boost only stops it");
+  c.remove(); c = start();
+  openMenu(c); pick(c, "Off");
+  ok(calls.length === 1 && calls[0][0] === "script", "Off during a boost: the boost stops first");
+  rx("schedule", { hold: false });
+  withPlatform(c);
+  ok(calls.length === 2 && last() === JSON.stringify(["climate", "set_hvac_mode", { entity_id: CL, hvac_mode: "off" }]), "then the mode is sent, once");
+  rx("off", { hold: false });
+  withPlatform(c);
+  ok(text(c, ".val") === "Off" && !$(c, ".val .t").classList.contains("pend"), "off confirmed by the receiver");
+  openMenu(c);
+  ok(!menuItems(c).some((b) => b.dataset.boost), "no boost from off on a receiver");
+  rx("schedule");
+  states[CL] = climate("heat", { preset_modes: undefined });
+  c.remove(); c = mk({ ...cfg });
+  withPlatform(c);
+  openMenu(c);
+  ok(!menuItems(c).some((b) => b.dataset.boost), "moved without the script and sensor: no boost row, and never Hive's");
+  platform = "hive";
+
   // Options
   states = base();
   c.remove();
