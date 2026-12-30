@@ -79,7 +79,7 @@
  * While a boost runs, the slider sets the boost temperature.
  */
 
-const VERSION = "0.5.0";
+const VERSION = "0.6.0";
 const HOLD_MS = 500;
 const DOUBLE_TAP_MS = 250;
 const KEY_MS = 600;
@@ -93,6 +93,8 @@ const ICONS = { heating: "mdi:fire", idle: "mdi:thermometer", boost: "mdi:fire-a
 const MODE_NAMES = { auto: "Auto", heat: "Heat", cool: "Cool", heat_cool: "Heat/cool", dry: "Dry", fan_only: "Fan", off: "Off" };
 const RECEIVER_MODES = { schedule: "auto", manual: "heat", off: "off", boost: "auto" }; // a boost ends in the schedule
 const RECEIVER_OFF = 1;
+const BOOST_STEP = 15; // minutes
+const BOOST_MAX = 360;
 const MODE_HINTS = { auto: "schedule", heat: "hold target" };
 
 try {
@@ -110,6 +112,8 @@ const hhmmss = (min) => {
   const m = Math.max(1, Math.round(min));
   return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}:00`;
 };
+
+const duration = (min) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60}` : ""}`);
 
 const HEAT = "var(--ec-heating, var(--state-climate-heat-color, #ff4500))";
 const IDLE = "var(--ec-idle, var(--state-climate-auto-color, #75985d))";
@@ -180,8 +184,12 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 const CHEVRON = `<svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none"
   stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
+const TICK = `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none"
+  stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
 // Secondary text (subtitle, off value, mode, menu values): 70% of the text colour; the theme grey stays on the min/max foot.
 const SECONDARY = "color-mix(in srgb, var(--primary-text-color) 70%, transparent)";
+const ON = "var(--expressive-on, rgb(90, 125, 77))";
 const CSS_TEXT = `
   :host { display: block; }
   /* block: the menu is placed from the card's box */
@@ -264,12 +272,34 @@ const CSS_TEXT = `
   ha-card.transparent .menu { right: 0; top: 28px; }
   .menu button { border: 0; background: none; color: var(--primary-text-color); text-align: left; padding: 8px 10px; border-radius: 10px; cursor: pointer;
                  display: flex; justify-content: space-between; gap: 12px; font: 500 14px var(--ha-font-family-body, inherit); }
+  .menu button { align-items: center; min-height: 40px; }
+  .menu.wide { width: min(272px, calc(100vw - 32px)); }
   .menu button:hover, .menu button.cur { background: var(--card-background-color, #3a3b3d); }
   .menu button:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px; }
   .menu button span { color: ${SECONDARY}; font-variant-numeric: tabular-nums; }
+  .menu .box { width: 24px; height: 24px; box-sizing: border-box; border: 2px solid ${SECONDARY}; border-radius: 8px; display: grid; place-items: center; }
+  .menu .box svg { visibility: hidden; }
+  .menu [aria-checked="true"] .box { background: ${ON}; border-color: ${ON}; color: #fff; }
+  .menu [aria-checked="true"] .box svg { visibility: visible; }
+  /* Boost's time and temperature: expressive-select-card's field and arrow, with the panel joined on */
+  .menu .bst { display: flex; }
+  .menu .bst button { background: var(--card-background-color, #3a3b3d); }
+  .menu .bst .go { flex: 1; background: none; }
+  .menu .bst .go:hover { background: var(--card-background-color, #3a3b3d); }
+  .menu .bst .set { padding: 0 12px; border-radius: 16px 4px 4px 16px; font-weight: 400; font-variant-numeric: tabular-nums; }
+  .menu .bst .more { width: 40px; margin-left: 2px; padding: 0; justify-content: center; border-radius: 4px 16px 16px 4px; color: ${SECONDARY}; }
+  .menu .bst .more svg { transition: transform 150ms; }
+  .menu .bst.open .more svg { transform: rotate(180deg); }
+  .menu .bst.open .set { border-bottom-left-radius: 0; }
+  .menu .bst.open .more { border-bottom-right-radius: 0; }
+  .menu .panel { margin-top: -2px; padding: 4px; border-radius: 16px 0 16px 16px; background: var(--card-background-color, #3a3b3d); }
+  .menu .step { display: flex; align-items: center; height: 48px; padding-left: 8px; font: 400 14px var(--ha-font-family-body, inherit); color: ${SECONDARY}; }
+  .menu .step span { flex: 1; }
+  .menu .step output { width: 72px; text-align: center; color: var(--primary-text-color); font-variant-numeric: tabular-nums; }
+  .menu .step button { width: 40px; height: 40px; padding: 0; justify-content: center; border-radius: 50%; background: ${TILE}; font-size: 18px; }
   /* the All-lights separator: extra rows aren't thermostat controls */
   .menu .sep { height: 2px; margin: 4px 10px; background: color-mix(in srgb, var(--primary-text-color) 10%, transparent); }
-  @media (prefers-reduced-motion: reduce) { .track, .ghost, .bubble, .val .arr { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .track, .ghost, .bubble, .val .arr, .menu .more svg { transition: none; } }
 `;
 
 const HTML = `
@@ -324,7 +354,7 @@ class ExpressiveClimateCard extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
     const watched = [this._config.entity, this._config.temperature_entity, this._boostCfg.entity, this._boostCfg.sensor,
-      ...this._reasons.map((r) => r.entity)].map((id) => id && hass.states[id]);
+      ...this._reasons.map((r) => r.entity), ...this._extras.map((x) => x.entity)].map((id) => id && hass.states[id]);
     watched.push(this._via());
     if (this._watched && watched.every((s, i) => s === this._watched[i])) return;
     this._watched = watched;
@@ -397,9 +427,17 @@ class ExpressiveClimateCard extends HTMLElement {
     this._menu.addEventListener("click", (e) => {
       const b = e.target.closest("button");
       if (!b) return;
+      if (b.dataset.more || b.dataset.by) {
+        if (b.dataset.more) this._boostOpen = !this._boostOpen;
+        else this._stepBoost(...b.dataset.by.split(":"));
+        return this._fillMenu();
+      }
+      // A tick box stays in view, to show the change.
+      if (b.dataset.extra && b.hasAttribute("aria-checked")) return this._run(this._extras[Number(b.dataset.extra)].action);
+      const boost = this._boostNow();
       this._closeMenu();
       if (b.dataset.extra) this._run(this._extras[Number(b.dataset.extra)].action);
-      else if (b.dataset.boost) this._setBoost(b.dataset.boost === "on");
+      else if (b.dataset.boost) this._setBoost(b.dataset.boost === "on", true, boost);
       else this._setMode(b.dataset.mode);
     });
     this._menu.addEventListener("keydown", (e) => {
@@ -564,6 +602,23 @@ class ExpressiveClimateCard extends HTMLElement {
     return null;
   }
 
+  // The time and temperature the next boost starts with. Changes last until the menu closes.
+  _boostNow() {
+    const { minutes, temperature } = this._boostCfg;
+    return { minutes: Number(minutes), temperature: Number(temperature), ...this._boostEdit };
+  }
+
+  _stepBoost(key, dir) {
+    const d = Number(dir);
+    const b = this._boostNow();
+    if (key === "minutes") {
+      b.minutes = clamp((d > 0 ? Math.floor(b.minutes / BOOST_STEP) + 1 : Math.ceil(b.minutes / BOOST_STEP) - 1) * BOOST_STEP, BOOST_STEP, BOOST_MAX);
+    } else {
+      b.temperature = this._snapValue(b.temperature + d * this._r.step);
+    }
+    this._boostEdit = b;
+  }
+
   // Minutes left on a boost: from the boost entity's last change, else from when this card started it.
   _boostLeft() {
     const r = this._receiver();
@@ -574,7 +629,7 @@ class ExpressiveClimateCard extends HTMLElement {
     const be = this._boostCfg.entity && this._hass?.states[this._boostCfg.entity];
     const start = be?.state === "on" ? Date.parse(be.last_changed) : this._boostStartedAt;
     if (!start) return null;
-    const left = Number(this._boostCfg.minutes) * 60000 - (Date.now() - start);
+    const left = (this._boostMinutes ?? Number(this._boostCfg.minutes)) * 60000 - (Date.now() - start);
     return Math.max(0, Math.ceil(left / 60000));
   }
 
@@ -678,6 +733,7 @@ class ExpressiveClimateCard extends HTMLElement {
     this._track.setAttribute("aria-valuemin", this._r.min);
     this._track.setAttribute("aria-valuemax", this._r.max);
 
+    if (!this._boosting()) this._boostMinutes = null;
     const a = this._action();
     const off = a === "off" || this._unavailable;
     this._off = off;
@@ -825,6 +881,8 @@ class ExpressiveClimateCard extends HTMLElement {
   _closeMenu() {
     if (!this._menu || this._menu.hidden) return;
     this._menu.hidden = true;
+    this._boostOpen = false;
+    this._boostEdit = null;
     this._valEl.setAttribute("aria-expanded", "false");
     document.removeEventListener("pointerdown", this._outside, true);
   }
@@ -832,17 +890,40 @@ class ExpressiveClimateCard extends HTMLElement {
   _fillMenu() {
     const boosting = this._boosting();
     const mode = this._mode();
-    const b = this._boostCfg;
+    const b = this._boostNow();
+    const settable = !boosting && this._via() !== "preset"; // a preset has its own time and temperature
+    // Refilling replaces the buttons, so put the focus back on the same one.
+    const { more, by, extra } = this.shadowRoot.activeElement?.dataset ?? {};
+    const focused = more ? `.${this.shadowRoot.activeElement.className}` : by ? `[data-by="${by}"]` : extra ? `[data-extra="${extra}"]` : null;
+    this._menu.classList.toggle("wide", settable && this._modes().includes("boost"));
     this._menu.innerHTML = this._modes().map((m) => {
       if (m === "boost") {
         const left = boosting ? this._boostLeft() : null;
+        if (settable) return this._boostRow(b);
         return `<button type="button" role="menuitem" data-boost="${boosting ? "off" : "on"}" class="${boosting ? "cur" : ""}">` +
-          `${boosting ? "Stop boost" : "Boost"}<span>${boosting ? (left != null ? `${left} min left` : "") : `${b.minutes} min · ${this._deg(Number(b.temperature))}`}</span></button>`;
+          `${boosting ? "Stop boost" : "Boost"}<span>${boosting ? (left != null ? `${left} min left` : "") : ""}</span></button>`;
       }
       return `<button type="button" role="menuitem" data-mode="${m}" class="${!boosting && mode === m ? "cur" : ""}">` +
         `${MODE_NAMES[m] ?? m}<span>${MODE_HINTS[m] ?? ""}</span></button>`;
     }).join("") + (this._extras.length ? '<div class="sep" role="separator"></div>' : "") +
-      this._extras.map((x, i) => `<button type="button" role="menuitem" data-extra="${i}">${esc(x.name)}<span>${esc(this._extraInfo(x))}</span></button>`).join("");
+      this._extras.map((x, i) => {
+        const on = x.action.action === "toggle" ? this._hass.states[x.action.entity]?.state : null;
+        return on === "on" || on === "off"
+          ? `<button type="button" role="menuitemcheckbox" aria-checked="${on === "on"}" data-extra="${i}">${esc(x.name)}<span class="box">${TICK}</span></button>`
+          : `<button type="button" role="menuitem" data-extra="${i}">${esc(x.name)}<span>${esc(this._extraInfo(x))}</span></button>`;
+      }).join("");
+    if (focused) this._menu.querySelector(focused)?.focus();
+  }
+
+  // Boost starts it; the field and its arrow open the time and temperature.
+  _boostRow({ minutes, temperature }) {
+    const open = !!this._boostOpen;
+    const more = (cls, inner) => `<button type="button" class="${cls}" data-more="1" aria-expanded="${open}" aria-label="Boost time and temperature">${inner}</button>`;
+    const step = (key, name, long, value) => `<div class="step"><span>${name}</span><button type="button" data-by="${key}:-1" aria-label="Less ${long}">−</button>` +
+      `<output>${value}</output><button type="button" data-by="${key}:1" aria-label="More ${long}">+</button></div>`;
+    return `<div class="bst${open ? " open" : ""}"><button type="button" role="menuitem" class="go" data-boost="on">Boost</button>` +
+      `${more("set", `${duration(minutes)} · ${this._deg(temperature)}`)}${more("more", CHEVRON)}</div>` +
+      (open ? `<div class="panel">${step("minutes", "Time", "time", duration(minutes))}${step("temperature", "Temp", "temperature", this._deg(temperature))}</div>` : "");
   }
 
   _extraInfo({ entity, info }) {
@@ -863,17 +944,17 @@ class ExpressiveClimateCard extends HTMLElement {
     this._hass.callService("climate", "set_hvac_mode", { entity_id: this._config.entity, hvac_mode: m });
   }
 
-  _setBoost(on, render = true) {
+  _setBoost(on, render = true, b = this._boostNow()) {
     const id = this._config.entity;
     const via = this._via();
-    const b = this._boostCfg;
     this._request("boost", on);
+    this._boostMinutes = on ? b.minutes : null;
     if (via === "receiver") {
-      this._hass.callService("script", b.script.split(".")[1], on ? { minutes: Number(b.minutes), temperature: Number(b.temperature) } : { minutes: 0 });
+      this._hass.callService("script", this._boostCfg.script.split(".")[1], on ? { minutes: b.minutes, temperature: b.temperature } : { minutes: 0 });
     } else if (on) {
       this._boostStartedAt = Date.now();
       if (via === "hive") {
-        this._hass.callService("hive", "boost_heating_on", { entity_id: id, time_period: hhmmss(Number(b.minutes)), temperature: Number(b.temperature) });
+        this._hass.callService("hive", "boost_heating_on", { entity_id: id, time_period: hhmmss(b.minutes), temperature: b.temperature });
       } else {
         this._hass.callService("climate", "set_preset_mode", { entity_id: id, preset_mode: "boost" });
       }

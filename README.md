@@ -6,7 +6,7 @@ A thermostat card for Home Assistant in the style of [expressive-slider-card](ht
 - A thin mark shows the room temperature, and a faint band shows the room's lowest and highest reading over the last 24 hours.
 - A dot marks every degree, with the range's ends written under the track.
 - The header reads `Idle · 19.2°` on the left and `18.5° · Auto ⌄` on the right. Tapping the right side opens the mode menu.
-- Boost starts from the menu. While it runs, the slider sets the boost temperature and the time left shows under the track.
+- Boost starts from the menu, for the time and temperature beside it. The arrow opens − and + for both; closing the menu puts them back to the configured ones. While it runs, the slider sets the boost temperature and the time left shows under the track.
 - When the climate is off, the header says `Paused` or `Away` and the reason shows under the track, from a list of helpers you give it, for example a door-open pause or an away mode.
 - Changes stay faded until the climate reports them, since cloud thermostats can take minutes to catch up.
 
@@ -64,7 +64,7 @@ styles:
 | `off_reasons` | none | While the climate is off, the first entry that matches says why. Each entry takes `entity`, `state` or `not_state`, `status` (the header word in place of `Off`), `label` (shown centred under the track, where the boost's time left goes) and `icon`. |
 | `icons` | | Icons for the pip: `heating` (`mdi:fire`), `idle` (`mdi:thermometer`), `boost` (`mdi:fire-alert`) and `off` (`mdi:power`). |
 | `glow` | `true` | The glow round the fill while heating. Its look is set under `styles: glow:`. |
-| `menu_items` | none | Extra rows at the foot of the mode menu, under a separator line. Each takes `name`, optional `info` (grey text on the right) and `tap_action`, or an `entity`, whose state shows on the right and which a tap toggles, such as an `input_boolean` that turns pre-heating on and off. With `tap_action`, `navigate` to `#heating-schedule` opens a schedule pop-up, for example. |
+| `menu_items` | none | Extra rows at the foot of the mode menu, under a separator line. Each takes `name`, optional `info` (grey text on the right) and `tap_action`, or an `entity` that a tap toggles, such as an `input_boolean` that turns pre-heating on and off. An on/off entity gets a tick box, and the menu stays open. With `tap_action`, `navigate` to `#heating-schedule` opens a schedule pop-up, for example. |
 | `tap_action` | `more-info` | Tapping the name or the pip. |
 | `hold_action` | `more-info` | Holding the pip. Holding the slider does nothing, so a press that misses a drag never opens a dialog or moves the target. |
 | `double_tap_action` | `none` | Double tapping the slider. When set, a single tap waits 250 ms before setting the value. |
