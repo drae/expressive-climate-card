@@ -41,10 +41,10 @@
  *     boost: mdi:fire-alert
  *     off: mdi:power
  *   glow: true                 # the soft light round the fill while heating
- *   menu_items:                # extra rows under a line at the foot of the mode menu
+ *   menu_items:                # extra rows under a line at the foot of the menu
  *     - name: Edit schedule
  *       info: ""               # optional grey text on the right
- *       entity: ""             # optional: shows its state there instead, and a tap toggles it
+ *       entity: ""             # optional: shows its state there instead, and a tap toggles it; no such entity, no row
  *       tap_action:
  *         action: navigate
  *         navigation_path: "#heating-schedule"
@@ -79,7 +79,7 @@
  * While a boost runs, the slider sets the boost temperature.
  */
 
-const VERSION = "0.6.0";
+const VERSION = "0.7.0";
 const HOLD_MS = 500;
 const DOUBLE_TAP_MS = 250;
 const KEY_MS = 600;
@@ -297,7 +297,7 @@ const CSS_TEXT = `
   .menu .step span { flex: 1; }
   .menu .step output { width: 72px; text-align: center; color: var(--primary-text-color); font-variant-numeric: tabular-nums; }
   .menu .step button { width: 40px; height: 40px; padding: 0; justify-content: center; border-radius: 50%; background: ${TILE}; font-size: 18px; }
-  /* the All-lights separator: extra rows aren't thermostat controls */
+  /* the All-lights separator: modes, boost and extra rows are different kinds of thing */
   .menu .sep { height: 2px; margin: 4px 10px; background: color-mix(in srgb, var(--primary-text-color) 10%, transparent); }
   @media (prefers-reduced-motion: reduce) { .track, .ghost, .bubble, .val .arr, .menu .more svg { transition: none; } }
 `;
@@ -896,22 +896,23 @@ class ExpressiveClimateCard extends HTMLElement {
     const { more, by, extra } = this.shadowRoot.activeElement?.dataset ?? {};
     const focused = more ? `.${this.shadowRoot.activeElement.className}` : by ? `[data-by="${by}"]` : extra ? `[data-extra="${extra}"]` : null;
     this._menu.classList.toggle("wide", settable && this._modes().includes("boost"));
-    this._menu.innerHTML = this._modes().map((m) => {
-      if (m === "boost") {
-        const left = boosting ? this._boostLeft() : null;
-        if (settable) return this._boostRow(b);
-        return `<button type="button" role="menuitem" data-boost="${boosting ? "off" : "on"}" class="${boosting ? "cur" : ""}">` +
-          `${boosting ? "Stop boost" : "Boost"}<span>${boosting ? (left != null ? `${left} min left` : "") : ""}</span></button>`;
-      }
-      return `<button type="button" role="menuitem" data-mode="${m}" class="${!boosting && mode === m ? "cur" : ""}">` +
-        `${MODE_NAMES[m] ?? m}<span>${MODE_HINTS[m] ?? ""}</span></button>`;
-    }).join("") + (this._extras.length ? '<div class="sep" role="separator"></div>' : "") +
+    const modes = this._modes();
+    const left = boosting ? this._boostLeft() : null;
+    this._menu.innerHTML = [
+      modes.filter((m) => m !== "boost").map((m) =>
+        `<button type="button" role="menuitem" data-mode="${m}" class="${!boosting && mode === m ? "cur" : ""}">` +
+          `${MODE_NAMES[m] ?? m}<span>${MODE_HINTS[m] ?? ""}</span></button>`).join(""),
+      !modes.includes("boost") ? "" : settable ? this._boostRow(b)
+        : `<button type="button" role="menuitem" data-boost="${boosting ? "off" : "on"}" class="${boosting ? "cur" : ""}">` +
+          `${boosting ? "Stop boost" : "Boost"}<span>${left != null ? `${left} min left` : ""}</span></button>`,
       this._extras.map((x, i) => {
+        if (x.entity && !this._hass.states[x.entity]) return "";
         const on = x.action.action === "toggle" ? this._hass.states[x.action.entity]?.state : null;
         return on === "on" || on === "off"
           ? `<button type="button" role="menuitemcheckbox" aria-checked="${on === "on"}" data-extra="${i}">${esc(x.name)}<span class="box">${TICK}</span></button>`
           : `<button type="button" role="menuitem" data-extra="${i}">${esc(x.name)}<span>${esc(this._extraInfo(x))}</span></button>`;
-      }).join("");
+      }).join(""),
+    ].filter(Boolean).join('<div class="sep" role="separator"></div>');
     if (focused) this._menu.querySelector(focused)?.focus();
   }
 
@@ -928,7 +929,7 @@ class ExpressiveClimateCard extends HTMLElement {
 
   _extraInfo({ entity, info }) {
     const s = entity && this._hass.states[entity];
-    return s ? this._hass.formatEntityState?.(s) ?? s.state : entity ? "Unavailable" : info ?? "";
+    return s ? this._hass.formatEntityState?.(s) ?? s.state : info ?? "";
   }
 
   // ---- Commands ----
