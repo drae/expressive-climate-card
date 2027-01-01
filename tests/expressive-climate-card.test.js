@@ -27,6 +27,7 @@ const history = { [ROOM]: [{ s: "18.8" }, { s: "19.4" }, { s: "19.9" }, { s: "un
   [CL]: [{ s: "auto", a: { temperature: 19 } }, { s: "off", a: { temperature: 7 } }, { s: "auto", a: { temperature: 7 } }] };
 const hass = () => ({
   states: { ...states },
+  locale: { language: "en-GB", time_format: "24" },
   services: hive ? { hive: { boost_heating_on: {}, boost_heating_off: {} } } : {},
   callService: (d, s, data) => calls.push([d, s, data]),
   callWS: (msg) => { ws.push(msg); return Promise.resolve(history); },
@@ -202,6 +203,41 @@ const pick = (el, label) => menuItems(el).find((b) => b.firstChild.textContent =
   openMenu(c);
   ok($(c, ".menu").style.top === "36px" && $(c, ".menu").style.right === "16px", "menu drops from the value, right edge under the arrow");
   openMenu(c);
+
+  // Running early to be ready by a time
+  {
+    const READY = "sensor.ready_by";
+    const at = new Date(Date.now() + 50 * 60000);
+    const hhmm = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+    const withReady = (ms) => { states[READY] = { state: new Date(ms).toISOString(), attributes: {} }; };
+    states = base();
+    states[READY] = { state: "unknown", attributes: {} };
+    const r = mk({ ...cfg, ready_by: READY });
+    ok(text(r, ".foot .bt") === "", "nothing under the track while ready by isn't running");
+    withReady(at.getTime());
+    update(r);
+    ok(text(r, ".foot .bt") === `Ready by ${hhmm}` && $(r, ".foot .bt b").textContent === hhmm, "ready by: the time under the track");
+    states[CL] = climate("auto", { preset_mode: "boost", temperature: 21, hvac_action: "heating" });
+    states[BOOST] = { state: "on", last_changed: new Date(Date.now() - 18 * 60000 - 5000).toISOString(), attributes: {} };
+    update(r);
+    ok(text(r, ".foot .bt") === "Boost · 42 min left", "a boost takes its place");
+    states[CL] = climate("off", { hvac_action: "off", temperature: 7 });
+    states[BOOST] = base()[BOOST];
+    states[DOOR] = { state: "auto", attributes: {} };
+    update(r);
+    ok(text(r, ".foot .bt") === "Door open", "so does an off reason");
+    states[DOOR] = base()[DOOR];
+    update(r);
+    ok(text(r, ".foot .bt") === "", "nothing while off by hand");
+    states[CL] = climate("auto");
+    update(r);
+    ok(text(r, ".foot .bt") === `Ready by ${hhmm}`, "and it comes back");
+    withReady(Date.now() - 1000);
+    update(r);
+    ok(text(r, ".foot .bt") === "", "gone once the time has come");
+    r.remove();
+    states = base();
+  }
 
   // Boost on, Hive service
   calls = [];

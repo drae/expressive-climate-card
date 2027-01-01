@@ -8,6 +8,7 @@ A thermostat card for Home Assistant in the style of [expressive-slider-card](ht
 - The header reads `Idle · 19.2°` on the left and `18.5° · Auto ⌄` on the right. Tapping the right side opens the mode menu.
 - Boost has its own section in the menu, below the modes, and starts for the time and temperature beside it. The arrow opens − and + for both; closing the menu puts them back to the configured ones. While it runs, the slider sets the boost temperature and the time left shows under the track.
 - When the climate is off, the header says `Paused` or `Away` and the reason shows under the track, from a list of helpers you give it, for example a door-open pause or an away mode.
+- While the heating runs early to be warm on time, `Ready by 08:00` shows under the track. A boost or an off reason takes its place.
 - Changes stay faded until the climate reports them, since cloud thermostats can take minutes to catch up.
 
 It is a single plain JavaScript file with no dependencies.
@@ -62,6 +63,7 @@ styles:
 | `modes` | the climate's `hvac_modes`, plus `boost` | What the menu offers, in order. `boost` only appears when the climate can boost. |
 | `boost` | | `minutes` (default `60`) and `temperature` (default `21`) for a boost started from the menu. `entity` is an optional binary sensor that is on during a boost. Its last change times the countdown. `script` and `sensor` are for [a Hive receiver on Zigbee2MQTT](#a-hive-receiver-on-zigbee2mqtt). |
 | `off_reasons` | none | While the climate is off, the first entry that matches says why. Each entry takes `entity`, `state` or `not_state`, `status` (the header word in place of `Off`), `label` (shown centred under the track, where the boost's time left goes) and `icon`. |
+| `ready_by` | none | A sensor with a timestamp while the heating is running early for that time, and no valid time otherwise. Shows `Ready by` and the time under the track, unless a boost is running or the climate is off. |
 | `icons` | | Icons for the pip: `heating` (`mdi:fire`), `idle` (`mdi:thermometer`), `boost` (`mdi:fire-alert`) and `off` (`mdi:power`). |
 | `glow` | `true` | The glow round the fill while heating. Its look is set under `styles: glow:`. |
 | `menu_items` | none | Extra rows at the foot of the menu, under a separator line. A row whose `entity` doesn't exist is left out. Each takes `name`, optional `info` (grey text on the right) and `tap_action`, or an `entity` that a tap toggles, such as an `input_boolean` that turns pre-heating on and off. An on/off entity gets a tick box, and the menu stays open. With `tap_action`, `navigate` to `#heating-schedule` opens a schedule pop-up, for example. |

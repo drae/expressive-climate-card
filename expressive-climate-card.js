@@ -35,6 +35,7 @@
  *       status: Away           # in the header instead of "Off"
  *       label: Heating suspended   # centred under the track
  *       icon: mdi:home-export-outline
+ *   ready_by: sensor.heating_ready_by_time   # optional; a timestamp while the heating runs early to be warm by then
  *   icons:                     # pip icons
  *     heating: mdi:fire
  *     idle: mdi:thermometer
@@ -71,7 +72,7 @@
  *       strength: 75
  *
  * Elements: card, header, name, status, value, track, fill, empty, handle, bubble, pip, icon, band,
- * mark (the room temperature), labels, boost (the time left under the track), menu, glow.
+ * mark (the room temperature), labels, boost (the text under the track), menu, glow.
  *
  * Changes are held, faded, until the climate reports them (cloud thermostats can take minutes).
  * Boost follows the integration the climate belongs to: hive.boost_heating_on / boost_heating_off for Hive,
@@ -79,7 +80,7 @@
  * While a boost runs, the slider sets the boost temperature.
  */
 
-const VERSION = "0.7.0";
+const VERSION = "0.8.0";
 const HOLD_MS = 500;
 const DOUBLE_TAP_MS = 250;
 const KEY_MS = 600;
@@ -353,7 +354,7 @@ class ExpressiveClimateCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
-    const watched = [this._config.entity, this._config.temperature_entity, this._boostCfg.entity, this._boostCfg.sensor,
+    const watched = [this._config.entity, this._config.temperature_entity, this._boostCfg.entity, this._boostCfg.sensor, this._config.ready_by,
       ...this._reasons.map((r) => r.entity), ...this._extras.map((x) => x.entity)].map((id) => id && hass.states[id]);
     watched.push(this._via());
     if (this._watched && watched.every((s, i) => s === this._watched[i])) return;
@@ -602,6 +603,19 @@ class ExpressiveClimateCard extends HTMLElement {
     return null;
   }
 
+  // The time the heating is running early for, or null.
+  _readyBy() {
+    const t = Date.parse(this._hass?.states[this._config.ready_by]?.state);
+    return t > Date.now() ? new Date(t) : null;
+  }
+
+  _time(d) {
+    const { language, time_format: f } = this._hass?.locale ?? {};
+    const hourCycle = { 12: "h12", 24: "h23" }[f];
+    return d.toLocaleTimeString(f === "system" ? undefined : language, {
+      hour: "2-digit", minute: "2-digit", hourCycle, timeZone: this._hass?.locale?.time_zone === "server" ? this._hass.config?.time_zone : undefined });
+  }
+
   // The time and temperature the next boost starts with. Changes last until the menu closes.
   _boostNow() {
     const { minutes, temperature } = this._boostCfg;
@@ -816,14 +830,17 @@ class ExpressiveClimateCard extends HTMLElement {
     const boosting = this._boosting() && !this._req?.boost;
     const left = boosting ? this._boostLeft() : null;
     const bt = this._foot.querySelector(".bt");
-    // Under the track: the boost's time left, or why the climate is off.
-    const why = !boosting && !this._unavailable && this._action() === "off" ? this._offReason()?.label : null;
+    // Under the track: the boost's time left, why the climate is off, or the time the heating is running early for.
+    const off = this._action() === "off";
+    const why = !boosting && !this._unavailable && off ? this._offReason()?.label : null;
+    const ready = !boosting && !this._unavailable && !off ? this._readyBy() : null;
     if (boosting) bt.innerHTML = left != null ? `Boost · <b>${left} min</b> left` : "Boost on";
+    else if (ready) bt.innerHTML = `Ready by <b>${this._time(ready)}</b>`;
     else bt.textContent = why ?? "";
-    this._foot.hidden = !labels && !boosting && !why;
-    // Keep the count going while a boost runs.
-    if (boosting && !this._countdown) this._countdown = setInterval(() => this._renderFoot(), COUNTDOWN_MS);
-    if (!boosting && this._countdown) {
+    this._foot.hidden = !labels && !boosting && !why && !ready;
+    // Keep the count going while a boost runs, and drop a ready-by time once it comes.
+    if ((boosting || ready) && !this._countdown) this._countdown = setInterval(() => this._renderFoot(), COUNTDOWN_MS);
+    if (!boosting && !ready && this._countdown) {
       clearInterval(this._countdown);
       this._countdown = null;
     }
